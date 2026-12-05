@@ -261,8 +261,7 @@ bool generateSslCertificate(Security::CertPointer & cert, Security::PrivateKeyPo
 
 /**
  \ingroup SslCrtdSslAPI
- * Verify date. Date format it ASN1_UTCTIME. if there is out of date error,
- * return false.
+ * Return whether an X.509 date in UTCTime or GeneralizedTime format is in the future.
 */
 bool sslDateIsInTheFuture(char const * date);
 
