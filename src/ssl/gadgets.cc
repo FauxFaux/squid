@@ -301,9 +301,10 @@ static void
 printX509Signature(const Security::CertPointer &cert, std::string &out)
 {
     const ASN1_BIT_STRING *sig = Ssl::X509_get_signature(cert);
-    if (sig && sig->data) {
-        const unsigned char *s = sig->data;
-        for (int i = 0; i < sig->length; ++i) {
+    const auto s = sig ? ASN1_STRING_get0_data(sig) : nullptr;
+    if (s) {
+        const auto length = ASN1_STRING_length(sig);
+        for (int i = 0; i < length; ++i) {
             char hex[3];
             snprintf(hex, sizeof(hex), "%02x", s[i]);
             out.append(hex);
@@ -418,8 +419,11 @@ mimicAuthorityKeyId(Security::CertPointer &cert, Security::CertPointer const &mi
     unsigned char *ext_der = nullptr;
     int ext_len = ASN1_item_i2d((ASN1_VALUE *)theAuthKeyId.get(), &ext_der, ASN1_ITEM_ptr(method->it));
     Ssl::ASN1_OCTET_STRING_Pointer extOct(ASN1_OCTET_STRING_new());
-    extOct.get()->data = ext_der;
-    extOct.get()->length = ext_len;
+    if (!extOct || ext_len <= 0) {
+        OPENSSL_free(ext_der);
+        return false;
+    }
+    ASN1_STRING_set0(extOct.get(), ext_der, ext_len);
     Ssl::X509_EXTENSION_Pointer extAuthKeyId(X509_EXTENSION_create_by_NID(nullptr, NID_authority_key_identifier, 0, extOct.get()));
     if (!extAuthKeyId.get())
         return false;
@@ -495,9 +499,12 @@ mimicExtensions(Security::CertPointer & cert, Security::CertPointer const &mimic
                                                 (const ASN1_ITEM *)ASN1_ITEM_ptr(method->it));
 
                     ASN1_OCTET_STRING *ext_oct = ASN1_OCTET_STRING_new();
-                    ext_oct->data = ext_der;
-                    ext_oct->length = ext_len;
-                    X509_EXTENSION_set_data(ext, ext_oct);
+                    if (ext_oct && ext_len > 0) {
+                        ASN1_STRING_set0(ext_oct, ext_der, ext_len);
+                        X509_EXTENSION_set_data(ext, ext_oct);
+                    } else {
+                        OPENSSL_free(ext_der);
+                    }
 
                     ASN1_OCTET_STRING_free(ext_oct);
                     ASN1_BIT_STRING_free(keyusage);
@@ -518,7 +525,7 @@ mimicExtensions(Security::CertPointer & cert, Security::CertPointer const &mimic
 SBuf
 Ssl::AsnToSBuf(const ASN1_STRING &buffer)
 {
-    return SBuf(reinterpret_cast<const char *>(buffer.data), buffer.length);
+    return SBuf(reinterpret_cast<const char *>(ASN1_STRING_get0_data(&buffer)), ASN1_STRING_length(&buffer));
 }
 
 /// OpenSSL ASN1_STRING_to_UTF8() wrapper
