@@ -374,12 +374,10 @@ mimicAuthorityKeyId(Security::CertPointer &cert, Security::CertPointer const &mi
 
     Ssl::ASN1_OCTET_STRING_Pointer issuerKeyId;
     if (addKeyId) {
-        X509_EXTENSION *ext;
-        // Check if the issuer has the Subject Key Identifier extension
-        const int index = X509_get_ext_by_NID(issuerCert.get(), NID_subject_key_identifier, -1);
-        if (index >= 0 && (ext = X509_get_ext(issuerCert.get(), index))) {
-            issuerKeyId.reset((ASN1_OCTET_STRING *)X509V3_EXT_d2i(ext));
-        }
+        // Use the first Subject Key Identifier extension, even if there are duplicates.
+        int index = -1;
+        issuerKeyId.reset(static_cast<ASN1_OCTET_STRING *>(
+                              X509_get_ext_d2i(issuerCert.get(), NID_subject_key_identifier, nullptr, &index)));
     }
 
     Ssl::X509_NAME_Pointer issuerName;
@@ -411,23 +409,7 @@ mimicAuthorityKeyId(Security::CertPointer &cert, Security::CertPointer const &mi
     if (!theAuthKeyId.get()->keyid && (!theAuthKeyId.get()->issuer || !theAuthKeyId.get()->serial))
         return false;
 
-    const X509V3_EXT_METHOD *method = X509V3_EXT_get_nid(NID_authority_key_identifier);
-    if (!method)
-        return false;
-
-    unsigned char *ext_der = nullptr;
-    int ext_len = ASN1_item_i2d((ASN1_VALUE *)theAuthKeyId.get(), &ext_der, ASN1_ITEM_ptr(method->it));
-    Ssl::ASN1_OCTET_STRING_Pointer extOct(ASN1_OCTET_STRING_new());
-    extOct.get()->data = ext_der;
-    extOct.get()->length = ext_len;
-    Ssl::X509_EXTENSION_Pointer extAuthKeyId(X509_EXTENSION_create_by_NID(nullptr, NID_authority_key_identifier, 0, extOct.get()));
-    if (!extAuthKeyId.get())
-        return false;
-
-    if (!X509_add_ext(cert.get(), extAuthKeyId.get(), -1))
-        return false;
-
-    return true;
+    return X509_add1_ext_i2d(cert.get(), NID_authority_key_identifier, theAuthKeyId.get(), 0, X509V3_ADD_APPEND) == 1;
 }
 
 /// Copy certificate extensions from cert to mimicCert.
